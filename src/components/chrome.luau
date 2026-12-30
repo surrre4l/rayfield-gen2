@@ -12,7 +12,7 @@ local utility = script.Parent.Parent.utility
 local variables = require(utility.variables)
 local filesystem = require(utility.filesystem)
 local constants = require(utility.constants)
-local locale = require(utility.locale)
+local imageCache = require(utility.imageCache)
 local pointer = require(utility.pointer)
 local hapticEngine = require(utility.HapticEngine)
 
@@ -23,19 +23,53 @@ local chrome = {}
 -- shaky finger on a phone.
 local dragThreshold = 5
 
--- The face main wears once collapsed: an icon + "name"/"Tap to show", drawn straight onto
--- the window frame itself. main already carries the pill's background (its own WindowColor
--- gradient reads the same as the old standalone pill), so shrinking main IS becoming the
--- pill - nothing to hand off to, nothing to swap.
+-- The face main wears once collapsed: the Cattyware logo, centred inside a warm-black pill with a
+-- peach rim. The pill body is a rounded overlay that fades in over main (main keeps its window
+-- gradient underneath, so nothing has to be swapped back on Show). The logo comes from
+-- assets/ via imageCache.brand; until it lands (or without file access) the old icon stands in.
+local logoAspect = 640 / 309
+
 function chrome.buildCollapsedFace(window)
     local iconOnly = window.showIconOnly
+    local brand = constants.brand
 
+    window.collapsedBody = window:Create("Frame", {
+        Name = "CollapsedBody",
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BackgroundTransparency = 1, -- shown = 0, set by chrome.setCollapsedShown
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = constants.zIndex.restoreContent - 1,
+
+        Parent = window.main,
+    })
+
+    window:Create("UICorner", {
+        CornerRadius = UDim.new(1, 0),
+        Parent = window.collapsedBody,
+    })
+
+    window:Create("UIGradient", {
+        Rotation = 90,
+        Color = ColorSequence.new(brand.pillTop, brand.pillBottom),
+        Parent = window.collapsedBody,
+    })
+
+    window.collapsedStroke = window:Create("UIStroke", {
+        Color = brand.peach,
+        Thickness = 1.5,
+        Transparency = 1, -- shown = 0.35
+        Parent = window.collapsedBody,
+    })
+
+    local logoHeight = if iconOnly then 20 else 30
     window.collapsedIcon = window:Create("ImageLabel", {
         Name = "CollapsedIcon",
-        AnchorPoint = if iconOnly then Vector2.new(0.5, 0.5) else Vector2.new(0, 0.5),
-        Position = if iconOnly then UDim2.fromScale(0.5, 0.5) else UDim2.new(0, 16, 0.5, 0),
-        Size = UDim2.fromOffset(24, 24),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(math.round(logoHeight * logoAspect), logoHeight),
         BackgroundTransparency = 1,
+        ScaleType = Enum.ScaleType.Fit,
         -- raw value: Create routes Image through image.resolve (concat would double the prefix)
         Image = window.showIcon,
         ZIndex = constants.zIndex.restoreContent,
@@ -43,65 +77,16 @@ function chrome.buildCollapsedFace(window)
         ImageTransparency = 1, -- shown = 0, set by chrome.setCollapsedShown
 
         Parent = window.main,
-    }, { ImageColor3 = "TitlingColor" })
-
-    window:Create("UICorner", {
-        Parent = window.collapsedIcon,
-    }, { CornerRadius = "PillCornerRadius" })
-
-    local textContainer = window:Create("Frame", {
-        Name = "CollapsedText",
-        Visible = not iconOnly,
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 50, 0.5, 0),
-        Size = UDim2.new(1, -60, 0, 32),
-        BackgroundTransparency = 1,
-        ZIndex = constants.zIndex.restoreContent,
-
-        Parent = window.main,
     })
 
-    window:Create("UIListLayout", {
-        Padding = UDim.new(0, 1),
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        SortOrder = Enum.SortOrder.LayoutOrder,
-
-        Parent = textContainer,
-    })
-
-    window.collapsedTitle = window:Create("TextLabel", {
-        Name = "Title",
-        Text = window.showName,
-        Size = UDim2.new(1, 0, 0, 16),
-        BackgroundTransparency = 1,
-        FontFace = variables.brandFont(Enum.FontWeight.Medium),
-        RichText = true,
-        TextSize = 16,
-        TextWrapped = true,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        LayoutOrder = 1,
-        ZIndex = constants.zIndex.restoreContent,
-
-        TextTransparency = 1, -- shown = 0, set by chrome.setCollapsedShown
-
-        Parent = textContainer,
-    }, { TextColor3 = "TitlingColor" })
-
-    window.collapsedSubtitle = window:Create("TextLabel", {
-        Name = "Subtitle",
-        Text = locale.t("Tap to show"),
-        Size = UDim2.new(1, 0, 0, 14),
-        BackgroundTransparency = 1,
-        FontFace = variables.brandFont(Enum.FontWeight.Medium),
-        TextSize = 14,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        LayoutOrder = 2,
-        ZIndex = constants.zIndex.restoreContent,
-
-        TextTransparency = 1, -- shown = 0.5, set by chrome.setCollapsedShown
-
-        Parent = textContainer,
-    }, { TextColor3 = "TitlingColor" })
+    -- Swap the stand-in for the logo once it is cached. A raw uri is assigned straight to the
+    -- label on purpose: image.resolve would blank it in secure mode.
+    task.spawn(function()
+        local ok, uri = pcall(imageCache.brand, brand.logoFile)
+        if ok and uri and window.collapsedIcon and window.collapsedIcon.Parent then
+            window.collapsedIcon.Image = uri
+        end
+    end)
 
     -- covers the whole window but only takes clicks while collapsed - Window:Hide/Show flip
     -- Visible as the morph starts/settles so it can never eat a click mid-animation or while
@@ -221,17 +206,14 @@ function chrome.isNewUser()
     return isNew
 end
 
--- Fade the collapsed face (icon + labels) in or out as main morphs into/out of the pill.
+-- Fade the collapsed face (pill body, rim and logo) in or out as main morphs into/out of the pill.
 -- When tweenInfo is nil the values snap instantly.
 function chrome.setCollapsedShown(window, shown, tweenInfo)
     local targets = {
         [window.collapsedIcon] = { ImageTransparency = if shown then 0 else 1 },
+        [window.collapsedBody] = { BackgroundTransparency = if shown then 0 else 1 },
+        [window.collapsedStroke] = { Transparency = if shown then 0.35 else 1 },
     }
-
-    if not window.showIconOnly then
-        targets[window.collapsedTitle] = { TextTransparency = if shown then 0 else 1 }
-        targets[window.collapsedSubtitle] = { TextTransparency = if shown then 0.5 else 1 }
-    end
 
     for instance, props in targets do
         if tweenInfo then

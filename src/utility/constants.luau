@@ -63,6 +63,15 @@ constants.statAccents = {
     },
 }
 
+-- Cattyware brand: the logo's peach, the warm black the collapsed pill sits on, and the logo PNG
+-- (in assets/, fetched on demand). Rename logoFile when the artwork changes, the cache is by name.
+constants.brand = {
+    peach = Color3.fromRGB(250, 180, 141),
+    pillTop = Color3.fromRGB(62, 41, 35),
+    pillBottom = Color3.fromRGB(21, 15, 15),
+    logoFile = "cattyware-logo.png",
+}
+
 -- Named stacking layers for window furniture (assumes Global ZIndexBehavior)
 constants.zIndex = {
     -- over an element's own content, so a locked element cant be reached through it

@@ -206,6 +206,24 @@ function imageCache.pinned(file: string, commit: string): string?
     return nil
 end
 
+-- A branded PNG from this fork's assets folder, cached on disk and returned as a getcustomasset
+-- uri. Nil without getcustomasset or file access, or when the download isn't a PNG.
+local brandBase = "https://raw.githubusercontent.com/surrre4l/rayfield-gen2/main/assets/"
+local brandUris: { [string]: string } = {}
+function imageCache.brand(file: string): string?
+    if brandUris[file] then
+        return brandUris[file]
+    end
+    local ok, uri = pcall(function()
+        return cacheFile(path.join(cacheFolder, "brand-" .. file), brandBase .. file)
+    end)
+    if ok and type(uri) == "string" and uri ~= "" then
+        brandUris[file] = uri
+        return uri
+    end
+    return nil
+end
+
 local function avatarPath(userId: number): string
     return path.join(cacheFolder, "avatar_" .. tostring(userId) .. ".png")
 end

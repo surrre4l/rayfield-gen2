@@ -38,8 +38,8 @@ Window.__index = Window
 local revealInfo = TweenInfo.new(0.4, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
 
 -- The collapsed "pill" main morphs into on Hide, top-anchored the way the old standalone
--- restore button used to sit. showIconOnly trades the label for a round badge.
-local collapsedSize = UDim2.fromOffset(185, 50)
+-- restore button used to sit. showIconOnly trades the wide pill for a round badge.
+local collapsedSize = UDim2.fromOffset(120, 50)
 local collapsedIconSize = UDim2.fromOffset(50, 50)
 local collapsedTop = UDim2.new(0.5, 0, 0, 20)
 local topToastOpenPosition = UDim2.new(0.5, 0, 0, 12)
